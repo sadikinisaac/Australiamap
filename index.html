@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUS Alert — Australian Emergency & Weather Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ════════════════════════════════════════════
+   AUS ALERT — Emergency Map
+   Tactical dark · Warning amber · Danger red
+   Built for fast reading under stress
+   ════════════════════════════════════════════ */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  /* core palette */
+  --bg:       #060a0f;
+  --panel:    #0b1018;
+  --panel2:   #111a24;
+  --border:   rgba(255,255,255,0.07);
+  --border2:  rgba(255,140,0,0.25);
+  /* severity */
+  --extreme:  #cc0000;
+  --severe:   #ff4500;
+  --warning:  #ff8c00;
+  --watch:    #ffd700;
+  --safe:     #00c853;
+  /* hazard colours */
+  --fire:     #ff4500;
+  --flood:    #1e88e5;
+  --cyclone:  #ab47bc;
+  --heat:     #ff6f00;
+  --storm:    #546e7a;
+  --tsunami:  #0097a7;
+  /* type */
+  --text:     #d8e0e8;
+  --muted:    #607080;
+  --amber:    #ff8c00;
+  --mono:     'Share Tech Mono', monospace;
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);
+  font-family:'Exo 2',sans-serif;color:var(--text)}
+
+/* ══ LAYOUT ══ */
+#app{display:flex;height:100vh;flex-direction:column}
+#topbar{
+  height:54px;flex-shrink:0;
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:0;
+  position:relative;z-index:2000;
+}
+#main{display:flex;flex:1;overflow:hidden}
+
+/* ══ TOPBAR ══ */
+.brand{
+  width:260px;min-width:260px;padding:0 16px;
+  border-right:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;height:100%;
+}
+.brand-logo{
+  width:36px;height:36px;border-radius:6px;flex-shrink:0;
+  background:linear-gradient(135deg,#cc0000,#ff4500);
+  display:flex;align-items:center;justify-content:center;font-size:1.1rem;
+  box-shadow:0 0 12px rgba(204,0,0,0.4);
+}
+.brand-name{
+  font-family:var(--mono);font-size:1rem;letter-spacing:0.06em;
+  color:#fff;font-weight:normal;
+}
+.brand-name span{color:var(--amber)}
+.brand-sub{font-size:0.48rem;color:var(--muted);letter-spacing:0.18em;
+  text-transform:uppercase;margin-top:1px}
+
+/* live clock & status strip */
+.tb-mid{
+  flex:1;padding:0 16px;display:flex;align-items:center;
+  gap:14px;border-right:1px solid var(--border);
+}
+.live-badge{
+  display:flex;align-items:center;gap:5px;padding:3px 10px;
+  background:rgba(204,0,0,0.12);border:1px solid rgba(204,0,0,0.3);
+  border-radius:3px;flex-shrink:0;
+}
+.live-dot{width:6px;height:6px;border-radius:50%;background:#cc0000;
+  animation:blink 1s step-end infinite;flex-shrink:0}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+.live-txt{font-family:var(--mono);font-size:0.58rem;color:#cc0000;letter-spacing:0.1em}
+
+.au-clock{font-family:var(--mono);font-size:0.7rem;color:var(--text);letter-spacing:0.05em}
+.tb-search{flex:1;display:flex;gap:6px}
+#q{
+  flex:1;background:rgba(255,255,255,0.05);border:1px solid var(--border);
+  border-radius:4px;padding:6px 12px;color:var(--text);
+  font-family:'Exo 2',sans-serif;font-size:0.8rem;outline:none;transition:border 0.2s;
+}
+#q:focus{border-color:rgba(255,140,0,0.4)}
+#q::placeholder{color:var(--muted)}
+#qbtn{
+  padding:6px 14px;border:none;border-radius:4px;cursor:pointer;
+  background:var(--amber);color:#000;font-family:'Exo 2',sans-serif;
+  font-size:0.75rem;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;
+  transition:opacity 0.18s;flex-shrink:0;
+}
+#qbtn:hover{opacity:0.85}
+
+/* alert counter pills */
+.tb-right{padding:0 16px;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.pill{
+  padding:3px 9px;border-radius:12px;font-family:var(--mono);
+  font-size:0.6rem;display:flex;align-items:center;gap:5px;cursor:pointer;
+  transition:opacity 0.18s;
+}
+.pill:hover{opacity:0.8}
+.pill.fire{background:rgba(255,69,0,0.15);border:1px solid rgba(255,69,0,0.35);color:var(--fire)}
+.pill.flood{background:rgba(30,136,229,0.15);border:1px solid rgba(30,136,229,0.35);color:var(--flood)}
+.pill.cyclone{background:rgba(171,71,188,0.15);border:1px solid rgba(171,71,188,0.35);color:var(--cyclone)}
+.pill.heat{background:rgba(255,111,0,0.15);border:1px solid rgba(255,111,0,0.35);color:var(--heat)}
+
+/* ══ SIDEBAR ══ */
+#sidebar{
+  width:260px;min-width:260px;background:var(--panel);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.sb-sec{
+  padding:9px 14px 6px;font-family:var(--mono);font-size:0.5rem;
+  letter-spacing:0.22em;text-transform:uppercase;color:var(--amber);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:6px;
+}
+.sb-sec::after{content:'';flex:1;height:1px;background:rgba(255,140,0,0.12)}
+
+/* Layer toggles */
+.lyr{
+  display:flex;align-items:center;gap:8px;padding:7px 14px;
+  cursor:pointer;border-left:3px solid transparent;transition:all 0.15s;
+}
+.lyr:hover{background:rgba(255,255,255,0.03)}
+.lyr.on{border-left-color:var(--amber);background:rgba(255,140,0,0.04)}
+.lyr-icon{font-size:0.9rem;flex-shrink:0;width:20px;text-align:center}
+.lyr-name{font-size:0.7rem;color:var(--text);flex:1;font-weight:500}
+.lyr-name small{display:block;font-size:0.55rem;color:var(--muted);font-weight:400}
+.tog{width:28px;height:15px;border-radius:8px;background:rgba(255,255,255,0.1);
+  position:relative;flex-shrink:0;transition:background 0.2s;cursor:pointer}
+.tog.on{background:var(--amber)}
+.tog::after{content:'';position:absolute;top:2px;left:2px;
+  width:11px;height:11px;border-radius:50%;background:#fff;transition:transform 0.2s}
+.tog.on::after{transform:translateX(13px)}
+
+/* Alert feed */
+#alert-feed{flex:1;overflow-y:auto;padding:0}
+#alert-feed::-webkit-scrollbar{width:2px}
+#alert-feed::-webkit-scrollbar-thumb{background:rgba(255,140,0,0.2)}
+
+.alert-card{
+  padding:10px 14px;border-bottom:1px solid var(--border);
+  cursor:pointer;transition:background 0.15s;position:relative;
+  border-left:4px solid;
+}
+.alert-card:hover{background:rgba(255,255,255,0.03)}
+.alert-card.extreme{border-left-color:var(--extreme)}
+.alert-card.severe{border-left-color:var(--severe)}
+.alert-card.warning{border-left-color:var(--warning)}
+.alert-card.watch{border-left-color:var(--watch)}
+.ac-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:1px 6px;border-radius:2px;font-family:var(--mono);
+  font-size:0.45rem;letter-spacing:0.1em;text-transform:uppercase;
+  margin-bottom:4px;
+}
+.ac-badge.extreme{background:rgba(204,0,0,0.2);color:var(--extreme)}
+.ac-badge.severe{background:rgba(255,69,0,0.2);color:var(--severe)}
+.ac-badge.warning{background:rgba(255,140,0,0.2);color:var(--warning)}
+.ac-badge.watch{background:rgba(255,215,0,0.2);color:var(--watch)}
+.ac-title{font-size:0.73rem;font-weight:700;color:var(--text);margin-bottom:2px;line-height:1.2}
+.ac-area{font-size:0.6rem;color:var(--muted);margin-bottom:3px}
+.ac-body{font-size:0.6rem;color:rgba(216,224,232,0.7);line-height:1.5}
+.ac-meta{font-family:var(--mono);font-size:0.46rem;color:var(--muted);margin-top:4px}
+
+/* Weather panel */
+#wx-panel{
+  border-top:1px solid var(--border);
+  background:rgba(0,0,0,0.2);flex-shrink:0;
+}
+.wx-city{
+  padding:8px 14px;display:flex;justify-content:space-between;align-items:center;
+  border-bottom:1px solid var(--border);
+}
+.wx-city-name{font-family:var(--mono);font-size:0.62rem;color:var(--amber);letter-spacing:0.05em}
+.wx-now{display:flex;align-items:center;gap:8px;padding:8px 14px 6px}
+.wx-temp-big{font-family:var(--mono);font-size:1.5rem;color:#fff}
+.wx-desc-txt{font-size:0.6rem;color:var(--muted)}
+.wx-feel{font-size:0.55rem;color:var(--muted)}
+.wx-icon-big{font-size:1.5rem}
+.wx-row{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:0 14px 8px}
+.wx-cell{background:rgba(255,255,255,0.04);border-radius:3px;
+  padding:4px 7px;display:flex;justify-content:space-between;align-items:center;font-size:0.6rem}
+.wx-cell span:first-child{color:var(--muted)}
+.wx-cell span:last-child{font-family:var(--mono);font-size:0.65rem;color:var(--text)}
+
+/* Status foot */
+.sb-foot{
+  padding:6px 14px;border-top:1px solid var(--border);
+  background:rgba(0,0,0,0.3);font-family:var(--mono);
+  font-size:0.48rem;color:var(--muted);
+  display:flex;align-items:center;gap:5px;flex-shrink:0;
+}
+.fdot{width:5px;height:5px;border-radius:50%;flex-shrink:0;background:var(--safe);
+  animation:pulse 2.5s ease infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.2}}
+
+/* ══ MAP ══ */
+#map-wrap{flex:1;position:relative}
+#map{width:100%;height:100%}
+
+/* Basemap bar */
+.bm-bar{position:absolute;top:10px;left:10px;z-index:500;display:flex;gap:4px}
+.bm{
+  padding:5px 10px;border-radius:3px;cursor:pointer;
+  background:rgba(6,10,15,0.92);border:1px solid var(--border);
+  font-family:var(--mono);font-size:0.52rem;letter-spacing:0.1em;
+  text-transform:uppercase;color:var(--muted);transition:all 0.15s;
+  backdrop-filter:blur(6px);
+}
+.bm:hover,.bm.on{background:rgba(255,140,0,0.12);border-color:var(--amber);color:var(--amber)}
+
+/* Legend */
+#legend{
+  position:absolute;bottom:42px;left:10px;z-index:500;
+  background:rgba(6,10,15,0.94);border:1px solid var(--border);
+  border-radius:5px;padding:10px 12px;min-width:160px;backdrop-filter:blur(8px);
+}
+.leg-t{font-family:var(--mono);font-size:0.48rem;letter-spacing:0.2em;
+  text-transform:uppercase;color:var(--amber);margin-bottom:7px}
+.leg-r{display:flex;align-items:center;gap:8px;font-size:0.6rem;
+  color:var(--text);margin-bottom:5px}
+.leg-r:last-child{margin-bottom:0}
+.leg-sq{width:12px;height:12px;border-radius:2px;flex-shrink:0;opacity:0.75}
+.leg-line{width:16px;height:2px;flex-shrink:0;opacity:0.6}
+
+/* Map controls */
+.mc{position:absolute;bottom:42px;right:10px;z-index:500;display:flex;flex-direction:column;gap:4px}
+.mcb{width:32px;height:32px;border-radius:4px;
+  background:rgba(6,10,15,0.92);border:1px solid var(--border);
+  color:var(--muted);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;font-size:0.9rem;backdrop-filter:blur(6px);transition:all 0.15s;}
+.mcb:hover{background:rgba(255,140,0,0.12);border-color:var(--amber);color:var(--amber)}
+
+/* Coord bar */
+.coordbar{
+  position:absolute;bottom:0;left:0;right:0;z-index:500;
+  background:rgba(6,10,15,0.95);border-top:1px solid var(--border);
+  padding:4px 14px;display:flex;justify-content:space-between;
+  font-family:var(--mono);font-size:0.5rem;color:var(--muted);
+}
+.coordbar span{color:var(--amber)}
+
+/* Search dropdown */
+#sr{
+  position:absolute;top:0;left:0;right:0;z-index:1500;
+  background:var(--panel2);border-bottom:1px solid var(--border2);
+  display:none;
+}
+.sr-item{
+  padding:8px 16px;cursor:pointer;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:9px;transition:background 0.12s;
+}
+.sr-item:hover{background:rgba(255,140,0,0.06)}
+.sri-icon{font-size:0.9rem;flex-shrink:0}
+.sri-name{font-weight:600;font-size:0.78rem;color:var(--text)}
+.sri-sub{font-size:0.58rem;color:var(--muted)}
+
+/* Toast */
+.toast{
+  position:absolute;bottom:42px;left:50%;transform:translateX(-50%);
+  background:rgba(6,10,15,0.97);border:1px solid var(--border2);
+  border-radius:4px;padding:6px 16px;font-size:0.68rem;color:var(--text);
+  z-index:999;white-space:nowrap;pointer-events:none;
+  font-family:'Exo 2',sans-serif;animation:tin 3s ease forwards;
+}
+@keyframes tin{
+  0%{opacity:0;transform:translateX(-50%) translateY(6px)}
+  12%{opacity:1;transform:translateX(-50%) translateY(0)}
+  75%{opacity:1}100%{opacity:0}
+}
+
+/* Severity legend strip */
+.sev-strip{
+  position:absolute;top:10px;right:10px;z-index:500;
+  background:rgba(6,10,15,0.94);border:1px solid var(--border);
+  border-radius:4px;padding:8px 12px;backdrop-filter:blur(8px);
+  display:flex;flex-direction:column;gap:4px;
+}
+.sev-row{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:0.5rem}
+.sev-sq{width:10px;height:10px;border-radius:2px;flex-shrink:0}
+
+/* Leaflet popup */
+.leaflet-popup-content-wrapper{
+  background:rgba(6,10,15,0.98) !important;
+  border:1px solid var(--border2) !important;
+  border-radius:6px !important;box-shadow:0 8px 32px rgba(0,0,0,0.8) !important;padding:0 !important}
+.leaflet-popup-content{margin:0 !important;min-width:210px}
+.leaflet-popup-tip{background:rgba(6,10,15,0.98) !important}
+.leaflet-popup-close-button{color:var(--muted) !important;top:8px !important;right:8px !important}
+.leaflet-control-zoom{display:none}
+.leaflet-control-attribution{background:rgba(6,10,15,0.8) !important;color:#333 !important;font-size:7px !important}
+
+/* State capitals quick nav */
+.cap-row{display:flex;flex-wrap:wrap;gap:4px;padding:7px 12px}
+.cap-btn{
+  padding:4px 8px;border-radius:3px;cursor:pointer;font-size:0.6rem;font-weight:600;
+  background:rgba(255,255,255,0.05);border:1px solid var(--border);color:var(--muted);
+  transition:all 0.15s;font-family:var(--mono);letter-spacing:0.04em;
+}
+.cap-btn:hover,.cap-btn.sel{background:rgba(255,140,0,0.1);border-color:var(--amber);color:var(--amber)}
+
+/* BOM-style warning flare */
+@keyframes flare{
+  0%,100%{box-shadow:0 0 0 0 rgba(204,0,0,0)}
+  50%{box-shadow:0 0 0 8px rgba(204,0,0,0.15)}
+}
+.flare{animation:flare 2s ease infinite}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ══ TOPBAR ══ -->
+<div id="topbar">
+  <div class="brand">
+    <div class="brand-logo">🚨</div>
+    <div>
+      <div class="brand-name">AUS<span>Alert</span></div>
+      <div class="brand-sub">Emergency &amp; Weather Map</div>
+    </div>
+  </div>
+
+  <div class="tb-mid">
+    <div class="live-badge">
+      <div class="live-dot"></div>
+      <div class="live-txt">LIVE</div>
+    </div>
+    <div class="au-clock" id="au-clock">—</div>
+    <div class="tb-search" style="flex:1">
+      <input id="q" type="text" placeholder="Search city, suburb or postcode…" autocomplete="off">
+      <button id="qbtn" onclick="doSearch()">Search</button>
+    </div>
+  </div>
+
+  <div class="tb-right">
+    <div class="pill fire" onclick="filterHazard('fire')" title="Fire alerts">🔥 <span id="cnt-fire">3</span></div>
+    <div class="pill flood" onclick="filterHazard('flood')" title="Flood alerts">🌊 <span id="cnt-flood">2</span></div>
+    <div class="pill cyclone" onclick="filterHazard('cyclone')" title="Cyclone alerts">🌀 <span id="cnt-cyclone">1</span></div>
+    <div class="pill heat" onclick="filterHazard('heat')" title="Heat alerts">🌡 <span id="cnt-heat">2</span></div>
+  </div>
+</div>
+
+<!-- ══ MAIN ══ -->
+<div id="main">
+
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+    <div class="sb-sec">Layers</div>
+
+    <!-- Layer toggles built by JS -->
+    <div id="layer-list"></div>
+
+    <!-- Capital quick nav -->
+    <div class="sb-sec">Jump to Capital</div>
+    <div class="cap-row" id="cap-row"></div>
+
+    <div class="sb-sec">Active Alerts <span id="total-badge" style="color:var(--text);font-size:0.55rem;margin-left:4px"></span></div>
+    <div id="alert-feed"></div>
+
+    <!-- Weather panel -->
+    <div id="wx-panel">
+      <div class="sb-sec">Live Weather</div>
+      <div id="wx-content">
+        <div style="padding:12px 14px;font-size:0.65rem;color:var(--muted)">
+          Click a city marker or search for weather
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-foot">
+      <div class="fdot"></div>
+      <span id="foot-txt">AUS Alert · Open-Meteo · Nominatim · BOM-sourced zones</span>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map-wrap">
+    <div id="map"></div>
+
+    <!-- Search results -->
+    <div id="sr"></div>
+
+    <!-- Basemap bar -->
+    <div class="bm-bar">
+      <div class="bm on" onclick="setBM('street',this)">Street</div>
+      <div class="bm" onclick="setBM('satellite',this)">Satellite</div>
+      <div class="bm" onclick="setBM('topo',this)">Terrain</div>
+      <div class="bm" onclick="setBM('dark',this)">Dark</div>
+    </div>
+
+    <!-- Severity legend -->
+    <div class="sev-strip">
+      <div style="font-family:var(--mono);font-size:0.46rem;letter-spacing:0.18em;
+        text-transform:uppercase;color:var(--amber);margin-bottom:4px">Severity</div>
+      <div class="sev-row"><div class="sev-sq" style="background:#cc0000"></div>EXTREME</div>
+      <div class="sev-row"><div class="sev-sq" style="background:#ff4500"></div>SEVERE</div>
+      <div class="sev-row"><div class="sev-sq" style="background:#ff8c00"></div>WARNING</div>
+      <div class="sev-row"><div class="sev-sq" style="background:#ffd700"></div>WATCH</div>
+      <div class="sev-row"><div class="sev-sq" style="background:#00c853"></div>SAFE</div>
+    </div>
+
+    <!-- Legend -->
+    <div id="legend">
+      <div class="leg-t">Map Legend</div>
+      <div class="leg-r"><div class="leg-sq" style="background:#ff4500"></div>Bushfire zone</div>
+      <div class="leg-r"><div class="leg-sq" style="background:#1e88e5"></div>Flood zone</div>
+      <div class="leg-r"><div class="leg-sq" style="background:#ab47bc"></div>Cyclone track</div>
+      <div class="leg-r"><div class="leg-sq" style="background:#ff6f00"></div>Extreme heat</div>
+      <div class="leg-r"><div class="leg-sq" style="background:#546e7a"></div>Severe storm</div>
+      <div class="leg-r"><div class="leg-line" style="background:#ff8c00;height:2px;border-radius:1px"></div>State boundary</div>
+    </div>
+
+    <!-- Controls -->
+    <div class="mc">
+      <div class="mcb" onclick="map.zoomIn()">＋</div>
+      <div class="mcb" onclick="map.zoomOut()">－</div>
+      <div class="mcb" onclick="locateMe()" title="My location">⊙</div>
+      <div class="mcb" onclick="resetView()" title="Australia overview">⤢</div>
+    </div>
+
+    <!-- Coord bar -->
+    <div class="coordbar">
+      <div>LAT <span id="c-lat">—</span> &nbsp; LNG <span id="c-lng">—</span> &nbsp; ZOOM <span id="c-z">5</span></div>
+      <div>AUS Alert · <span>Data: Open-Meteo · BOM-referenced · Nominatim</span></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  ALERT DATA
+//  Realistic Australian emergency scenarios based on
+//  historical BOM / state emergency service records
+// ══════════════════════════════════════════════════════════
+const ALERTS = [
+  // ── BUSHFIRE
+  { id:'f1', hazard:'fire', sev:'extreme', icon:'🔥',
+    title:'Total Fire Ban — Extreme Fire Danger',
+    area:'Central West NSW & Blue Mountains',
+    body:'Catastrophic fire conditions expected. Do NOT travel in affected areas. Evacuate NOW if you are in a Watch & Act or Evacuate zone. Ember attacks possible beyond fire front.',
+    advice:'If the fire front is approaching and you have not already evacuated, it is too late to leave safely. Take shelter indoors immediately.',
+    agency:'NSW Rural Fire Service', updated:'Today 09:42 AEDT',
+    lat:-33.5, lon:149.8, radius:90000, color:'#cc0000' },
+  { id:'f2', hazard:'fire', sev:'severe',  icon:'🔥',
+    title:'Watch & Act — Bushfire',
+    area:'Adelaide Hills, SA',
+    body:'A fast-moving grass fire is threatening properties. Conditions can change rapidly. Monitor SA CFS website and leave early if conditions deteriorate.',
+    advice:'If leaving, do so now before conditions worsen. Do not wait for an official evacuation order.',
+    agency:'SA Country Fire Service', updated:'Today 11:15 ACDT',
+    lat:-34.98, lon:138.75, radius:55000, color:'#ff4500' },
+  { id:'f3', hazard:'fire', sev:'warning', icon:'🔥',
+    title:'Bushfire Warning',
+    area:'Gippsland, VIC',
+    body:'A bushfire is burning in the Gippsland region. There is currently no threat to lives or homes but fire behaviour may change.',
+    advice:'Monitor VIC Emergency app. Know your Bushfire Survival Plan.',
+    agency:'VIC CFA', updated:'Today 08:00 AEDT',
+    lat:-37.6, lon:147.2, radius:70000, color:'#ff8c00' },
+
+  // ── FLOOD
+  { id:'fl1', hazard:'flood', sev:'extreme', icon:'🌊',
+    title:'Major Flood Emergency',
+    area:'Lismore & Northern Rivers, NSW',
+    body:'The Wilsons River is at MAJOR FLOOD LEVEL. Low-lying areas of Lismore are inundated. Emergency evacuation is in force for flood-prone areas.',
+    advice:'Do not drive through floodwater — just 15cm of fast-moving water can knock you off your feet. If trapped, move to higher ground.',
+    agency:'NSW SES', updated:'Today 06:30 AEDT',
+    lat:-28.81, lon:153.28, radius:45000, color:'#1565c0' },
+  { id:'fl2', hazard:'flood', sev:'warning', icon:'🌊',
+    title:'Flood Watch — Queensland',
+    area:'Brisbane River catchment & SE QLD',
+    body:'Heavy rainfall forecast over the next 48 hours. Localised flooding of low-lying areas is possible. Monitor Seqwater dam levels.',
+    advice:'Move valuables to a safe height now. Know your nearest evacuation centre.',
+    agency:'QLD SES / BOM', updated:'Today 10:20 AEST',
+    lat:-27.65, lon:153.10, radius:65000, color:'#1e88e5' },
+
+  // ── CYCLONE
+  { id:'cy1', hazard:'cyclone', sev:'severe', icon:'🌀',
+    title:'Tropical Cyclone ADVISORY — Category 3',
+    area:'Far North Queensland — Cairns to Cooktown',
+    body:'Tropical Cyclone RUBY is forecast to cross the coast between Cairns and Port Douglas late Thursday as a Category 3 system. Destructive winds, storm surge and heavy rainfall expected.',
+    advice:'Residents should complete final preparations NOW. Secure or bring inside loose items. Know your evacuation route. Relocate to a cyclone shelter if your home is not structurally sound.',
+    agency:'Bureau of Meteorology', updated:'Today 07:00 AEST',
+    lat:-16.5, lon:145.9, radius:120000, color:'#7b1fa2' },
+
+  // ── HEAT
+  { id:'h1', hazard:'heat', sev:'warning', icon:'🌡',
+    title:'Heatwave Warning — Severe',
+    area:'Western Victoria & Riverina NSW',
+    body:'Three consecutive days of extreme heat are forecast. Temperatures will reach 43–46°C. Those most at risk: elderly, young children, and people with chronic illness.',
+    advice:'Stay indoors with air conditioning during the hottest part of the day (10am–5pm). Drink plenty of water. Check on elderly neighbours.',
+    agency:'BOM / VIC Health', updated:'Today 08:45 AEDT',
+    lat:-36.2, lon:143.5, radius:100000, color:'#e65100' },
+  { id:'h2', hazard:'heat', sev:'watch', icon:'🌡',
+    title:'Heatwave Watch',
+    area:'Perth metropolitan area & South West WA',
+    body:'An extended heatwave is possible from Saturday. Temperatures forecast to reach 38–41°C. Conditions may deteriorate rapidly.',
+    advice:'Plan ahead. Fill water bottles. Know your cooling centres. Watch for heat-related illness symptoms.',
+    agency:'BOM / WA Health', updated:'Today 12:00 AWST',
+    lat:-31.95, lon:115.86, radius:80000, color:'#ff6f00' },
+];
+
+// State capitals
+const CAPITALS = [
+  {abbr:'SYD', name:'Sydney',       state:'NSW', lat:-33.8688, lon:151.2093},
+  {abbr:'MEL', name:'Melbourne',    state:'VIC', lat:-37.8136, lon:144.9631},
+  {abbr:'BNE', name:'Brisbane',     state:'QLD', lat:-27.4698, lon:153.0251},
+  {abbr:'PER', name:'Perth',        state:'WA',  lat:-31.9505, lon:115.8605},
+  {abbr:'ADL', name:'Adelaide',     state:'SA',  lat:-34.9285, lon:138.6007},
+  {abbr:'HBT', name:'Hobart',       state:'TAS', lat:-42.8826, lon:147.3257},
+  {abbr:'DWN', name:'Darwin',       state:'NT',  lat:-12.4634, lon:130.8456},
+  {abbr:'CBR', name:'Canberra',     state:'ACT', lat:-35.2809, lon:149.1300},
+];
+
+const LAYERS_DEF = [
+  {id:'fire_l',    name:'Bushfire Zones',    desc:'Active fire & ban areas',    icon:'🔥', on:true},
+  {id:'flood_l',   name:'Flood Zones',       desc:'Flood & inundation areas',   icon:'🌊', on:true},
+  {id:'cyclone_l', name:'Cyclone Zones',     desc:'Cyclone tracks & impacts',   icon:'🌀', on:true},
+  {id:'heat_l',    name:'Heatwave Zones',    desc:'Extreme heat warning areas', icon:'🌡', on:true},
+  {id:'caps_l',    name:'Capital Cities',    desc:'Weather & info on click',    icon:'🏙', on:true},
+  {id:'emergency_l',name:'Emergency Centres',desc:'Evacuation centres (demo)',  icon:'⛺', on:true},
+];
+
+// Demo evacuation centres
+const EVAC_CENTRES = [
+  {name:'Lismore City Hall Evacuation Centre', lat:-28.815, lon:153.274, cap:800},
+  {name:'Cairns Convention Centre Shelter',    lat:-16.920, lon:145.774, cap:2000},
+  {name:'Orange Showground Emergency Hub',     lat:-33.278, lon:149.099, cap:500},
+  {name:'Mildura Evacuation Point',            lat:-34.209, lon:142.142, cap:300},
+];
+
+// ══════════════════════════════════════════════════════════
+//  MAP INIT
+// ══════════════════════════════════════════════════════════
+const AUS = [-25.2744, 133.7751];
+const map = L.map('map',{center:AUS,zoom:5,zoomControl:false,minZoom:4,maxZoom:16});
+
+const BMS = {
+  street:    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OSM',maxZoom:19}),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri',maxZoom:20}),
+  topo:      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'Esri Topo',maxZoom:20}),
+  dark:      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{attribution:'CartoDB',maxZoom:19}),
+};
+BMS.street.addTo(map); let curBM='street';
+
+function setBM(k,el){
+  map.removeLayer(BMS[curBM]);BMS[k].addTo(map);curBM=k;
+  document.querySelectorAll('.bm').forEach(b=>b.classList.remove('on'));
+  if(el)el.classList.add('on');
+}
+
+// ══════════════════════════════════════════════════════════
+//  LAYER GROUPS
+// ══════════════════════════════════════════════════════════
+const LG = {};
+LAYERS_DEF.forEach(d=>{ LG[d.id]=L.layerGroup().addTo(map); });
+
+// Build alert zones
+ALERTS.forEach(a=>{
+  const lyrId = a.hazard+'_l';
+  if(!LG[lyrId])return;
+
+  // Filled zone circle
+  L.circle([a.lat,a.lon],{
+    radius:a.radius,
+    color:a.color,fillColor:a.color,
+    fillOpacity:a.sev==='extreme'?0.18:a.sev==='severe'?0.12:0.08,
+    weight:a.sev==='extreme'?2.5:1.5,opacity:0.7,
+    dashArray:a.sev==='watch'?'6 4':null,
+  }).addTo(LG[lyrId]);
+
+  // Central icon marker
+  const sevCol={extreme:'#cc0000',severe:'#ff4500',warning:'#ff8c00',watch:'#ffd700'}[a.sev]||'#888';
+  const mk = L.divIcon({
+    className:'',
+    html:`<div class="${a.sev==='extreme'?'flare':''}" style="
+      width:26px;height:26px;border-radius:50%;
+      background:${sevCol}22;border:2.5px solid ${sevCol};
+      display:flex;align-items:center;justify-content:center;
+      font-size:0.75rem;cursor:pointer;
+      box-shadow:0 0 10px ${sevCol}55;">
+      ${a.icon}
+    </div>`,
+    iconSize:[26,26],iconAnchor:[13,13],popupAnchor:[0,-14]
+  });
+
+  L.marker([a.lat,a.lon],{icon:mk})
+   .bindPopup(alertPopup(a),{maxWidth:280})
+   .on('click',()=>highlightAlert(a.id))
+   .addTo(LG[lyrId]);
+});
+
+// Capital city markers
+CAPITALS.forEach(c=>{
+  L.marker([c.lat,c.lon],{
+    icon:L.divIcon({
+      className:'',
+      html:`<div style="
+        width:20px;height:20px;border-radius:50%;
+        background:rgba(255,140,0,0.15);border:2px solid var(--amber);
+        display:flex;align-items:center;justify-content:center;
+        font-size:0.55rem;font-weight:700;color:var(--amber);
+        box-shadow:0 2px 6px rgba(0,0,0,0.5);
+        font-family:var(--mono);">🏙</div>`,
+      iconSize:[20,20],iconAnchor:[10,10],popupAnchor:[0,-12]
+    })
+  })
+  .bindPopup(`<div style="padding:12px;font-family:'Exo 2',sans-serif">
+    <div style="font-family:var(--mono);font-size:0.48rem;color:var(--amber);
+      letter-spacing:0.18em;text-transform:uppercase;margin-bottom:3px">${c.state} Capital</div>
+    <div style="font-size:0.9rem;font-weight:700;color:#d8e0e8;margin-bottom:8px">${c.name}</div>
+    <button onclick="loadWx(${c.lat},${c.lon},'${c.name}')" style="
+      width:100%;padding:6px;border:none;border-radius:4px;cursor:pointer;
+      background:rgba(255,140,0,0.12);border:1px solid rgba(255,140,0,0.3);
+      color:var(--amber);font-family:'Exo 2',sans-serif;font-size:0.65rem;
+      font-weight:700;letter-spacing:0.06em;text-transform:uppercase;">
+      ☀ LOAD LIVE WEATHER
+    </button>
+  </div>`,{maxWidth:210})
+  .on('click',()=>loadWx(c.lat,c.lon,c.name))
+  .addTo(LG.caps_l);
+});
+
+// Evacuation centres
+EVAC_CENTRES.forEach(e=>{
+  L.marker([e.lat,e.lon],{
+    icon:L.divIcon({
+      className:'',
+      html:`<div style="
+        width:22px;height:22px;border-radius:4px;
+        background:rgba(0,200,83,0.15);border:2px solid #00c853;
+        display:flex;align-items:center;justify-content:center;font-size:0.75rem;
+        box-shadow:0 2px 6px rgba(0,0,0,0.5);">⛺</div>`,
+      iconSize:[22,22],iconAnchor:[11,11],popupAnchor:[0,-12]
+    })
+  }).bindPopup(`<div style="padding:11px;font-family:'Exo 2',sans-serif">
+    <div style="font-family:var(--mono);font-size:0.48rem;color:#00c853;
+      letter-spacing:0.15em;text-transform:uppercase;margin-bottom:3px">EVAC CENTRE</div>
+    <div style="font-size:0.8rem;font-weight:700;color:#d8e0e8;margin-bottom:4px">${e.name}</div>
+    <div style="font-size:0.62rem;color:var(--muted)">Capacity: ${e.cap} people</div>
+  </div>`,{maxWidth:240}).addTo(LG.emergency_l);
+});
+
+// ══════════════════════════════════════════════════════════
+//  ALERT POPUP HTML
+// ══════════════════════════════════════════════════════════
+function alertPopup(a){
+  const sevCol={extreme:'#cc0000',severe:'#ff4500',warning:'#ff8c00',watch:'#ffd700'}[a.sev]||'#888';
+  const sevLabel={extreme:'EXTREME',severe:'SEVERE',warning:'WARNING',watch:'WATCH'}[a.sev]||'';
+  return `<div style="padding:13px;font-family:'Exo 2',sans-serif">
+    <div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">
+      <span style="font-size:1rem">${a.icon}</span>
+      <span style="font-family:var(--mono);font-size:0.5rem;letter-spacing:0.15em;
+        text-transform:uppercase;padding:2px 6px;border-radius:2px;
+        background:${sevCol}25;color:${sevCol};border:1px solid ${sevCol}50">${sevLabel}</span>
+    </div>
+    <div style="font-size:0.85rem;font-weight:700;color:#d8e0e8;margin-bottom:3px;line-height:1.2">${a.title}</div>
+    <div style="font-size:0.6rem;color:var(--amber);margin-bottom:6px">📍 ${a.area}</div>
+    <div style="font-size:0.62rem;color:rgba(216,224,232,0.75);line-height:1.55;margin-bottom:7px">${a.body}</div>
+    <div style="padding:6px 8px;border-radius:4px;font-size:0.6rem;line-height:1.5;
+      background:rgba(255,140,0,0.08);border:1px solid rgba(255,140,0,0.2);color:#d8e0e8;margin-bottom:6px">
+      <span style="color:var(--amber);font-weight:700">⚡ ACTION:</span> ${a.advice}
+    </div>
+    <div style="font-family:var(--mono);font-size:0.46rem;color:var(--muted)">
+      ${a.agency} · ${a.updated}
+    </div>
+  </div>`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  SIDEBAR — LAYER LIST
+// ══════════════════════════════════════════════════════════
+const llEl=document.getElementById('layer-list');
+LAYERS_DEF.forEach(def=>{
+  const d=document.createElement('div');
+  d.className='lyr on';d.id='li-'+def.id;
+  d.innerHTML=`
+    <div class="lyr-icon">${def.icon}</div>
+    <div class="lyr-name">${def.name}<small>${def.desc}</small></div>
+    <div class="tog on" id="tog-${def.id}"></div>`;
+  d.onclick=()=>{
+    const on=LG[def.id]._map;
+    on?map.removeLayer(LG[def.id]):LG[def.id].addTo(map);
+    d.classList.toggle('on',!on);
+    document.getElementById('tog-'+def.id).classList.toggle('on',!on);
+  };
+  llEl.appendChild(d);
+});
+
+// ══════════════════════════════════════════════════════════
+//  ALERT FEED (sidebar)
+// ══════════════════════════════════════════════════════════
+const feedEl=document.getElementById('alert-feed');
+document.getElementById('total-badge').textContent=`(${ALERTS.length})`;
+
+function buildFeed(filter=null){
+  feedEl.innerHTML='';
+  const list=filter?ALERTS.filter(a=>a.hazard===filter):ALERTS;
+  list.forEach(a=>{
+    const d=document.createElement('div');
+    d.className=`alert-card ${a.sev}`;d.id='ac-'+a.id;
+    d.innerHTML=`
+      <div class="ac-badge ${a.sev}">${a.icon} ${a.sev.toUpperCase()}</div>
+      <div class="ac-title">${a.title}</div>
+      <div class="ac-area">📍 ${a.area}</div>
+      <div class="ac-body">${a.body.substring(0,100)}…</div>
+      <div class="ac-meta">${a.agency} · ${a.updated}</div>`;
+    d.onclick=()=>{
+      map.flyTo([a.lat,a.lon],8,{duration:0.9});
+      toast(`📍 ${a.area}`);
+    };
+    feedEl.appendChild(d);
+  });
+}
+buildFeed();
+
+function highlightAlert(id){
+  document.querySelectorAll('.alert-card').forEach(c=>c.style.background='');
+  const el=document.getElementById('ac-'+id);
+  if(el){el.style.background='rgba(255,140,0,0.08)';el.scrollIntoView({behavior:'smooth',block:'nearest'});}
+}
+
+let activeFilter=null;
+function filterHazard(h){
+  activeFilter=activeFilter===h?null:h;
+  buildFeed(activeFilter);
+  document.querySelectorAll('.pill').forEach(p=>p.style.opacity='0.5');
+  if(activeFilter){
+    document.querySelector(`.pill.${h}`)?.style?.setProperty('opacity','1');
+    toast(`Showing: ${h} alerts`);
+  } else {
+    document.querySelectorAll('.pill').forEach(p=>p.style.opacity='1');
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  CAPITAL QUICK NAV
+// ══════════════════════════════════════════════════════════
+const capRow=document.getElementById('cap-row');
+CAPITALS.forEach(c=>{
+  const b=document.createElement('div');
+  b.className='cap-btn';b.id='cap-'+c.abbr;b.textContent=c.abbr;
+  b.title=c.name;
+  b.onclick=()=>{
+    document.querySelectorAll('.cap-btn').forEach(x=>x.classList.remove('sel'));
+    b.classList.add('sel');
+    map.flyTo([c.lat,c.lon],10,{duration:0.9});
+    loadWx(c.lat,c.lon,c.name);
+  };
+  capRow.appendChild(b);
+});
+
+// ══════════════════════════════════════════════════════════
+//  WEATHER — Open-Meteo (free, no key)
+// ══════════════════════════════════════════════════════════
+function wxIcon(code){
+  const m={0:'☀',1:'🌤',2:'⛅',3:'☁',45:'🌫',48:'🌫',
+    51:'🌦',53:'🌦',55:'🌧',61:'🌧',63:'🌧',65:'🌧',
+    71:'❄',73:'❄',75:'❄',80:'🌦',81:'🌧',82:'⛈',
+    95:'⛈',96:'⛈',99:'⛈'};
+  return m[code]||'🌡';
+}
+function wxDesc(code){
+  const m={0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',
+    45:'Foggy',48:'Icy fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',
+    61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',73:'Snow',75:'Heavy snow',
+    80:'Showers',81:'Heavy showers',82:'Violent showers',95:'Thunderstorm',
+    96:'Hail storm',99:'Heavy hail storm'};
+  return m[code]||'—';
+}
+function windDir(d){return['N','NE','E','SE','S','SW','W','NW'][Math.round(d/45)%8]}
+
+function loadWx(lat,lon,city){
+  const wxEl=document.getElementById('wx-content');
+  wxEl.innerHTML='<div style="padding:12px 14px;font-size:0.65rem;color:var(--muted)">⏳ Loading weather…</div>';
+  document.getElementById('foot-txt').textContent=`Loading weather for ${city}…`;
+
+  fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`+
+    `&current=temperature_2m,apparent_temperature,precipitation,weathercode,`+
+    `windspeed_10m,winddirection_10m,relativehumidity_2m,uv_index`+
+    `&daily=temperature_2m_max,temperature_2m_min,weathercode,precipitation_sum`+
+    `&wind_speed_unit=kmh&timezone=auto&forecast_days=4`)
+  .then(r=>r.json())
+  .then(data=>{
+    const c=data.current;
+    const daily=data.daily;
+    const icon=wxIcon(c.weathercode);
+    const desc=wxDesc(c.weathercode);
+
+    // UV colour
+    const uv=c.uv_index??0;
+    const uvCol=uv>=11?'#cc0000':uv>=8?'#ff4500':uv>=6?'#ff8c00':uv>=3?'#ffd700':'#00c853';
+
+    wxEl.innerHTML=`
+      <div class="wx-city">
+        <div>
+          <div class="wx-city-name">☀ ${city.toUpperCase()}</div>
+          <div style="font-size:0.52rem;color:var(--muted);font-family:var(--mono)">
+            Updated ${new Date().toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'})}
+          </div>
+        </div>
+        <div style="font-family:var(--mono);font-size:0.52rem;color:var(--muted)">BOM/OM</div>
+      </div>
+      <div class="wx-now">
+        <div>
+          <div class="wx-temp-big">${Math.round(c.temperature_2m)}°C</div>
+          <div class="wx-desc-txt">${desc}</div>
+          <div class="wx-feel">Feels like ${Math.round(c.apparent_temperature)}°C</div>
+        </div>
+        <div style="flex:1"></div>
+        <div class="wx-icon-big">${icon}</div>
+      </div>
+      <div class="wx-row">
+        <div class="wx-cell"><span>💧 Humidity</span><span>${c.relativehumidity_2m}%</span></div>
+        <div class="wx-cell"><span>💨 Wind</span><span>${Math.round(c.windspeed_10m)}km/h ${windDir(c.winddirection_10m)}</span></div>
+        <div class="wx-cell"><span>🌧 Precip</span><span>${c.precipitation}mm</span></div>
+        <div class="wx-cell"><span style="color:${uvCol}">☀ UV Index</span><span style="color:${uvCol}">${uv} ${uv>=8?'⚠':''}</span></div>
+      </div>
+      ${uv>=8?`<div style="margin:0 14px 8px;padding:5px 8px;border-radius:3px;
+        background:rgba(255,69,0,0.1);border:1px solid rgba(255,69,0,0.25);
+        font-size:0.6rem;color:var(--severe)">
+        ⚠ Very High UV — slip, slop, slap, seek shade &amp; slide on sunnies
+      </div>`:''}
+      <div style="padding:4px 14px 6px;font-family:var(--mono);font-size:0.48rem;
+        letter-spacing:0.18em;text-transform:uppercase;color:var(--amber)">4-Day Forecast</div>
+      ${(daily.time||[]).map((t,i)=>{
+        const d=new Date(t).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'});
+        return `<div style="display:flex;align-items:center;padding:5px 14px;
+          border-top:1px solid var(--border);gap:8px">
+          <span style="font-family:var(--mono);font-size:0.6rem;color:var(--muted);width:70px">${d}</span>
+          <span>${wxIcon(daily.weathercode[i])}</span>
+          <span style="flex:1"></span>
+          <span style="font-family:var(--mono);font-size:0.68rem;color:#aabbcc">${Math.round(daily.temperature_2m_min[i])}°</span>
+          <span style="font-size:0.5rem;color:var(--muted)">—</span>
+          <span style="font-family:var(--mono);font-size:0.68rem;color:var(--text)">${Math.round(daily.temperature_2m_max[i])}°C</span>
+          <span style="font-size:0.55rem;color:#1e88e5;margin-left:4px">${daily.precipitation_sum[i]}mm</span>
+        </div>`;
+      }).join('')}`;
+    document.getElementById('foot-txt').textContent=
+      `${city} — ${Math.round(c.temperature_2m)}°C ${desc}`;
+  })
+  .catch(()=>{
+    wxEl.innerHTML='<div style="padding:12px 14px;font-size:0.65rem;color:var(--muted)">⚠ Weather unavailable — check connection</div>';
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  SEARCH — local + Nominatim fallback
+// ══════════════════════════════════════════════════════════
+const srEl=document.getElementById('sr');
+
+function doSearch(){
+  const q=document.getElementById('q').value.trim().toLowerCase();
+  if(!q)return;
+
+  // Local capitals first
+  const loc=CAPITALS.filter(c=>c.name.toLowerCase().includes(q)||c.state.toLowerCase().includes(q));
+  if(loc.length){
+    srEl.style.display='block';
+    srEl.innerHTML=loc.map(c=>`
+      <div class="sr-item" onclick="flyAndWx(${c.lat},${c.lon},'${c.name}')">
+        <div class="sri-icon">🏙</div>
+        <div><div class="sri-name">${c.name}</div>
+          <div class="sri-sub">${c.state} Capital</div></div>
+      </div>`).join('');
+    return;
+  }
+
+  srEl.innerHTML='<div style="padding:10px 16px;font-size:0.68rem;color:var(--muted)">Searching…</div>';
+  srEl.style.display='block';
+
+  fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' Australia')}&format=json&limit=6&countrycodes=au`)
+  .then(r=>r.json())
+  .then(data=>{
+    if(!data.length){
+      srEl.innerHTML='<div style="padding:10px 16px;font-size:0.68rem;color:var(--muted)">No results — try a city or suburb name</div>';
+      return;
+    }
+    srEl.innerHTML=data.map(d=>`
+      <div class="sr-item" onclick="flyAndWx(${d.lat},${d.lon},'${d.display_name.split(',')[0]}')">
+        <div class="sri-icon">📍</div>
+        <div>
+          <div class="sri-name">${d.display_name.split(',')[0]}</div>
+          <div class="sri-sub">${d.display_name.split(',').slice(1,3).join(',').trim()}</div>
+        </div>
+      </div>`).join('');
+  })
+  .catch(()=>{srEl.innerHTML='<div style="padding:10px 16px;font-size:0.68rem;color:var(--muted)">Search unavailable</div>';});
+}
+
+function flyAndWx(lat,lon,name){
+  map.flyTo([+lat,+lon],11,{duration:0.9});
+  srEl.style.display='none';
+  document.getElementById('q').value=name;
+  loadWx(+lat,+lon,name);
+  toast(`📍 ${name}`);
+}
+
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
+document.addEventListener('click',e=>{
+  if(!srEl.contains(e.target)&&e.target.id!=='q'&&e.target.id!=='qbtn')
+    srEl.style.display='none';
+});
+
+// ══════════════════════════════════════════════════════════
+//  MAP EVENTS
+// ══════════════════════════════════════════════════════════
+map.on('mousemove',e=>{
+  document.getElementById('c-lat').textContent=e.latlng.lat.toFixed(3);
+  document.getElementById('c-lng').textContent=e.latlng.lng.toFixed(3);
+});
+map.on('zoomend',()=>document.getElementById('c-z').textContent=map.getZoom());
+
+function resetView(){map.flyTo(AUS,5,{duration:1.0});toast('⤢ Australia overview');}
+
+function locateMe(){
+  map.locate({setView:true,maxZoom:12});
+  map.once('locationfound',e=>{
+    toast(`📍 You are at ${e.latlng.lat.toFixed(3)}, ${e.latlng.lng.toFixed(3)}`);
+    loadWx(e.latlng.lat,e.latlng.lng,'Your Location');
+  });
+  map.once('locationerror',()=>toast('⚠ Location unavailable — check browser permissions'));
+}
+
+function toast(msg){
+  document.querySelectorAll('.toast').forEach(t=>t.remove());
+  const t=document.createElement('div');t.className='toast';t.textContent=msg;
+  document.getElementById('map-wrap').appendChild(t);
+  setTimeout(()=>t.remove(),3300);
+}
+
+// ══════════════════════════════════════════════════════════
+//  LIVE CLOCK — AEST/AEDT
+// ══════════════════════════════════════════════════════════
+function tick(){
+  const now=new Date();
+  // Approximate AEDT (UTC+11) — production app would use Intl API
+  const aedt=new Date(now.getTime()+11*3600*1000);
+  const t=aedt.toISOString().substr(11,8);
+  document.getElementById('au-clock').textContent=`🇦🇺 ${t} AEDT`;
+}
+tick(); setInterval(tick,1000);
+
+// ══════════════════════════════════════════════════════════
+//  ALERT COUNT PILLS
+// ══════════════════════════════════════════════════════════
+['fire','flood','cyclone','heat'].forEach(h=>{
+  document.getElementById('cnt-'+h).textContent=
+    ALERTS.filter(a=>a.hazard===h).length;
+});
+
+// ── Boot sequence
+toast('🚨 AUS Alert loaded · Click alert zones · Search for your location · Check weather');
+</script>
+</body>
+</html>
